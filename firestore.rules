@@ -1,0 +1,133 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Entity Validations ---
+
+    function isValidUser(data) {
+      return (!('email' in data) || data.email is string) &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100)) &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 500)) &&
+             (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000)) &&
+             (!('balance' in data) || data.balance is number) &&
+             (!('role' in data) || data.role in ['user', 'admin']);
+    }
+
+    function isValidAgent(data) {
+      return (!('creatorId' in data) || data.creatorId == request.auth.uid) &&
+             (!('name' in data) || (data.name is string && data.name.size() > 0 && data.name.size() <= 100)) &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
+             (!('systemPrompt' in data) || (data.systemPrompt is string && data.systemPrompt.size() <= 10000)) &&
+             (!('price' in data) || (data.price is number && data.price >= 0)) &&
+             (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 1000)) &&
+             (!('tags' in data) || (data.tags is list && data.tags.size() <= 10)) &&
+             (!('salesCount' in data) || data.salesCount is number) &&
+             (!('rating' in data) || data.rating is number) &&
+             (!('isPublic' in data) || data.isPublic is bool) &&
+             (!('tools' in data) || (data.tools is list && data.tools.size() <= 5)) &&
+             (!('scheduleInterval' in data) || (data.scheduleInterval is string && data.scheduleInterval in ['none', 'hourly', 'daily'])) &&
+             (!('outputFormat' in data) || (data.outputFormat is string && data.outputFormat in ['markdown', 'json', 'table', 'plain_text']));
+    }
+
+    function isValidConversation(data) {
+      return (!('userId' in data) || data.userId == request.auth.uid) &&
+             (!('agentId' in data) || data.agentId is string) &&
+             (!('lastMessage' in data) || data.lastMessage is string) &&
+             (!('isAutonomyEnabled' in data) || data.isAutonomyEnabled is bool) &&
+             (!('updatedAt' in data) || data.updatedAt == request.time) &&
+             (!('createdAt' in data) || data.createdAt == request.time);
+    }
+
+    function isValidMessage(data) {
+      return (!('role' in data) || data.role in ['user', 'model']) &&
+             (!('content' in data) || (data.content is string && data.content.size() <= 5000)) &&
+             (!('timestamp' in data) || data.timestamp == request.time);
+    }
+
+    function isValidPurchase(data) {
+      return (!('buyerId' in data) || data.buyerId == request.auth.uid) &&
+             (!('sellerId' in data) || data.sellerId is string) &&
+             (!('agentId' in data) || data.agentId is string) &&
+             (!('price' in data) || (data.price is number && data.price >= 0)) &&
+             (!('timestamp' in data) || data.timestamp == request.time);
+    }
+
+    // --- Collections ---
+
+    // Users
+    match /users/{userId} {
+      allow get: if isSignedIn() && (resource == null || userId == request.auth.uid);
+      allow list: if false; // No directory scraping
+      allow create: if isOwner(userId) && isValidUser(incoming()) && 
+                       incoming().keys().hasAll(['email', 'displayName', 'balance']);
+      allow update: if isOwner(userId) && isValidUser(incoming()) && (
+        incoming().diff(resource.data).affectedKeys().hasOnly(['displayName', 'bio', 'photoURL', 'balance'])
+      );
+    }
+
+    // Agents
+    match /agents/{agentId} {
+      allow get: if (resource == null || resource.data.isPublic == true || isOwner(resource.data.creatorId));
+      allow list: if resource.data.isPublic == true || isOwner(resource.data.creatorId);
+      allow create: if isSignedIn() && isValidId(agentId) && isValidAgent(incoming()) &&
+                       incoming().keys().hasAll(['creatorId', 'name', 'description', 'systemPrompt', 'price']);
+      allow update: if isSignedIn() && isValidAgent(incoming()) && (
+        (isOwner(resource.data.creatorId) && incoming().diff(resource.data).affectedKeys().hasOnly(['name', 'description', 'systemPrompt', 'price', 'avatarUrl', 'tags', 'isPublic', 'updatedAt', 'tools', 'outputFormat', 'scheduleInterval'])) ||
+        (incoming().diff(resource.data).affectedKeys().hasOnly(['salesCount']))
+      );
+      allow delete: if isOwner(resource.data.creatorId);
+    }
+
+    // Conversations
+    match /conversations/{conversationId} {
+      allow get: if isSignedIn() && (resource == null || resource.data.userId == request.auth.uid || conversationId.split('_')[0] == request.auth.uid);
+      allow list: if isOwner(resource.data.userId);
+      allow create: if isSignedIn() && isValidId(conversationId) && isValidConversation(incoming()) &&
+                       incoming().keys().hasAll(['userId', 'agentId', 'updatedAt']);
+      allow update: if isOwner(resource.data.userId) && isValidConversation(incoming()) && (
+        incoming().diff(resource.data).affectedKeys().hasOnly(['lastMessage', 'updatedAt', 'isAutonomyEnabled'])
+      );
+      allow delete: if isOwner(resource.data.userId);
+
+      // Subcollection: Messages
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && (resource == null || isOwner(get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId));
+        allow list: if isOwner(get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId);
+        allow create: if isOwner(get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId) && 
+                         isValidMessage(incoming()) && incoming().keys().hasAll(['role', 'content', 'timestamp']);
+      }
+    }
+
+    // Purchases
+    match /purchases/{purchaseId} {
+      allow get: if isSignedIn() && (isOwner(resource.data.buyerId) || isOwner(resource.data.sellerId));
+      allow list: if isSignedIn() && (isOwner(resource.data.buyerId) || isOwner(resource.data.sellerId));
+      allow create: if isSignedIn() && isValidId(purchaseId) && isValidPurchase(incoming());
+    }
+  }
+}

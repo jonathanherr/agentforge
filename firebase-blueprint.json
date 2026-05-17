@@ -1,0 +1,95 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile information.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "bio": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "balance": { "type": "number", "description": "Virtual currency balance for buying/selling" },
+        "role": { "type": "string", "enum": ["user", "admin"] }
+      },
+      "required": ["email", "displayName"]
+    },
+    "Agent": {
+      "title": "Agent",
+      "description": "Custom AI agent definition.",
+      "type": "object",
+      "properties": {
+        "creatorId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "systemPrompt": { "type": "string" },
+        "price": { "type": "number" },
+        "avatarUrl": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "salesCount": { "type": "number" },
+        "rating": { "type": "number" },
+        "isPublic": { "type": "boolean" }
+      },
+      "required": ["creatorId", "name", "systemPrompt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "A chat session between a user and an agent.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "agentId": { "type": "string" },
+        "lastMessage": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "agentId"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "A single message in a conversation.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["user", "model"] },
+        "content": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role", "content", "timestamp"]
+    },
+    "Purchase": {
+      "title": "Purchase",
+      "description": "Record of an agent purchase.",
+      "type": "object",
+      "properties": {
+        "buyerId": { "type": "string" },
+        "sellerId": { "type": "string" },
+        "agentId": { "type": "string" },
+        "price": { "type": "number" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["buyerId", "sellerId", "agentId", "price", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles and settings."
+    },
+    "/agents/{agentId}": {
+      "schema": "Agent",
+      "description": "Available AI agents."
+    },
+    "/conversations/{conversationId}": {
+      "schema": "Conversation",
+      "description": "Chat sessions metadata."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": "Message",
+      "description": "Messages within a conversation."
+    },
+    "/purchases/{purchaseId}": {
+      "schema": "Purchase",
+      "description": "Log of marketplace transactions."
+    }
+  }
+}
